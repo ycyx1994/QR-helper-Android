@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 应用 -->
+    <string name="app_title">QR Helper</string>
+    <string name="app_tagline">Scan · Generate · Fully offline</string>
+
+    <!-- Navigation -->
+    <string name="tab_scan">Scan</string>
+    <string name="tab_generate">Generate</string>
+    <string name="tab_history">History</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Scan -->
+    <string name="scan_title">Scan</string>
+    <string name="scan_start">Start camera</string>
+    <string name="scan_stop">Stop camera</string>
+    <string name="scan_torch">Torch</string>
+    <string name="scan_image">Read image</string>
+    <string name="scan_drop_hint">Drop, paste, or tap to pick an image</string>
+    <string name="scan_result">Result</string>
+    <string name="scan_empty">Point the camera at a QR code or barcode</string>
+    <string name="scan_no_camera">No camera available or not authorized</string>
+    <string name="scan_no_permission">Camera permission is required. Allow it in system settings and retry.</string>
+    <string name="scan_live">Scanning</string>
+    <string name="scan_paused">Paused</string>
+    <string name="scan_resume">Resume scanning</string>
+    <string name="scan_idle_hint">Tap the button below to start scanning</string>
+    <string name="scan_auto_paused">Camera stopped automatically after a code was recognized</string>
+    <string name="scan_cooling">The same code is ignored for 2.5 s</string>
+    <string name="scan_type">Type</string>
+    <string name="scan_content">Content</string>
+
+    <!-- Smart actions -->
+    <string name="act_copy">Copy</string>
+    <string name="act_open">Open URL</string>
+    <string name="act_call">Call</string>
+    <string name="act_mail">Send email</string>
+    <string name="act_sms">Send SMS</string>
+    <string name="act_download_vcf">Download contact (.vcf)</string>
+    <string name="act_download_ics">Download event (.ics)</string>
+    <string name="act_wifi_hint">Wi-Fi config code: scan it in system Wi-Fi settings to join</string>
+    <string name="act_wifi_settings">Open Wi-Fi settings</string>
+    <string name="act_otp_hint">OTP config code: add it in your authenticator app</string>
+    <string name="act_make_qr">Make a code from this</string>
+
+    <!-- Generate -->
+    <string name="gen_title">Generate</string>
+    <string name="gen_payload_type">Content type</string>
+    <string name="type_text">Text</string>
+    <string name="type_url">URL</string>
+    <string name="type_wifi">Wi-Fi</string>
+    <string name="type_vcard">vCard</string>
+    <string name="type_event">Event</string>
+    <string name="type_tel">Phone</string>
+    <string name="type_email">Email</string>
+    <string name="type_sms">SMS</string>
+    <string name="gen_symbology">Symbology</string>
+    <string name="gen_text">Text content</string>
+    <string name="gen_url">URL</string>
+    <string name="gen_wifi_ssid">Network name (SSID)</string>
+    <string name="gen_wifi_pass">Password</string>
+    <string name="gen_wifi_enc">Security</string>
+    <string name="gen_wifi_hidden">Hidden network</string>
+    <string name="gen_vcard_name">Name</string>
+    <string name="gen_vcard_org">Organization</string>
+    <string name="gen_vcard_tel">Phone</string>
+    <string name="gen_vcard_email">Email</string>
+    <string name="gen_vcard_url">Website</string>
+    <string name="gen_event_summary">Title</string>
+    <string name="gen_event_start">Start</string>
+    <string name="gen_event_end">End</string>
+    <string name="gen_event_location">Location</string>
+    <string name="gen_event_desc">Description</string>
+    <string name="gen_tel_number">Phone number</string>
+    <string name="gen_email_to">To</string>
+    <string name="gen_email_subject">Subject</string>
+    <string name="gen_email_body">Body</string>
+    <string name="gen_sms_number">Mobile number</string>
+    <string name="gen_sms_body">Message</string>
+    <string name="gen_ec">Error correction</string>
+    <string name="gen_preview">Live preview</string>
+    <string name="gen_preview_hint">Fill in the fields to see a live preview</string>
+    <string name="gen_download_png">PNG</string>
+    <string name="gen_download_svg">SVG</string>
+    <string name="gen_copy_text">Copy content</string>
+    <string name="gen_saved">Generated and saved to history</string>
+    <string name="gen_invalid">This content cannot be encoded as the selected symbology</string>
+
+    <!-- History -->
+    <string name="hist_title">History</string>
+    <string name="hist_search">Search records…</string>
+    <string name="hist_empty">No records yet</string>
+    <string name="hist_empty_hint">Scanned and generated codes are stored here (on this device only)</string>
+    <string name="hist_export_csv">Export CSV</string>
+    <string name="hist_clear">Clear history</string>
+    <string name="hist_confirm_clear">Clear all %1$d records? This cannot be undone.</string>
+    <string name="hist_cancel">Cancel</string>
+    <string name="hist_confirm">Clear</string>
+    <string name="hist_select_mode">Select</string>
+    <string name="hist_done">Done</string>
+    <string name="hist_delete_selected">Delete selected</string>
+    <string name="hist_selected">%1$d selected</string>
+    <string name="hist_source_scan">Scan</string>
+    <string name="hist_source_generate">Generate</string>
+    <string name="hist_qr_title">QR Code</string>
+    <string name="hist_qr_download_png">PNG</string>
+    <string name="hist_qr_download_svg">SVG</string>
+    <string name="hist_qr_edit">Edit</string>
+
+    <!-- Settings -->
+    <string name="set_title">Settings</string>
+    <string name="set_appearance">Appearance</string>
+    <string name="set_theme">Theme</string>
+    <string name="set_theme_light">Light</string>
+    <string name="set_theme_dark">Dark</string>
+    <string name="set_theme_system">System</string>
+    <string name="set_accent">Accent color</string>
+    <string name="set_feedback">Scan feedback</string>
+    <string name="set_sound">Sound</string>
+    <string name="set_vibrate">Vibration</string>
+    <string name="set_auto_camera">Open camera automatically on the Scan tab</string>
+    <string name="set_language">Language</string>
+    <string name="set_lang_auto">System</string>
+    <string name="set_lang_zh">中文</string>
+    <string name="set_lang_en">English</string>
+    <string name="set_data">Data</string>
+    <string name="set_storage">On-device storage</string>
+    <string name="set_records">%1$d records</string>
+    <string name="set_about">About</string>
+    <string name="set_version">Version</string>
+    <string name="set_engine">Decoding engine</string>
+    <string name="set_privacy">Privacy</string>
+    <string name="set_privacy_value">Runs fully on-device. Zero network requests. Data never leaves your device.</string>
+    <string name="set_license">License</string>
+    <string name="set_github">GitHub project</string>
+
+    <!-- Toasts -->
+    <string name="toast_copied">Copied to clipboard</string>
+    <string name="toast_deleted">Deleted</string>
+    <string name="toast_exported">CSV exported</string>
+    <string name="toast_image_fail">No code found in the image</string>
+    <string name="toast_saved">Saved</string>
+</resources>
