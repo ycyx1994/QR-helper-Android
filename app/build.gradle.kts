@@ -1,9 +1,28 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// ---- P0-2 签名口令外迁 ----
+// 为什么：storePassword/keyPassword 曾硬编码在本文件并进入 git 历史，必须外迁并轮换。
+// 取值顺序：仓库根 keystore.properties（已 .gitignore，不入库）→ 环境变量；
+// 两个来源都缺失时不配置 release 签名，保证构建绝不静默回落到弱口令。
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun signingSecret(propKey: String, envKey: String): String? =
+    keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStorePassword = signingSecret("storePassword", "QRHELPER_STORE_PASSWORD")
+val releaseKeyPassword = signingSecret("keyPassword", "QRHELPER_KEY_PASSWORD")
+val hasReleaseSigning = releaseStorePassword != null && releaseKeyPassword != null
 
 android {
     namespace = "io.github.ycyx1994.qrhelper"
@@ -19,18 +38,26 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = rootProject.file("keystore/qrhelper-release.jks")
-            storePassword = "qrhelper-android"
-            keyAlias = "qrhelper"
-            keyPassword = "qrhelper-android"
+        // P0-2：口令来自 keystore.properties / 环境变量；取不到就不创建 release 签名配置
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file("keystore/qrhelper-release.jks")
+                storePassword = releaseStorePassword
+                keyAlias = "qrhelper"
+                keyPassword = releaseKeyPassword
+            }
         }
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // P1-10：release 开启 R8 代码压缩与资源收缩
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // 仅当取到口令（见文件顶部）才挂签名配置；否则产出未签名包而不是弱口令签名包
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {

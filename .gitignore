@@ -12,6 +12,9 @@ keystore/
 *.jks
 *.keystore
 
+# 签名口令（不入库，P0-2 口令外迁产物）
+keystore.properties
+
 # 打包产物
 *.apk
 *.aab

@@ -1,18 +1,28 @@
 package io.github.ycyx1994.qrhelper.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.provider.Settings
+import android.util.Range
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
@@ -95,14 +105,19 @@ import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import java.util.concurrent.Executors
 
 /**
- * 扫码页：CameraX 实时解码（YUV→转正→亮度→ZXing，~120ms 节流）、手电、图片识别、
+ * 扫码页：CameraX 实时解码（16:9 1080p 预览 + AE 30–60fps、720p 分析流；YUV→转正→亮度→ZXing，~120ms 节流）、手电、图片识别、
  * 智能动作、震动+提示音、同码 2.5s 冷却、成功自动停相机。
  */
 @Composable
@@ -154,18 +169,6 @@ fun ScanView(
         onDispose {
             cameraProvider?.unbindAll()
             cameraExecutor.shutdown()
-        }
-    }
-
-    // 停止相机 = 真正解绑（bindToLifecycle 绑定的是 Activity 生命周期，
-    // 仅靠 cameraOn=false 隐藏预览时相机仍在跑：分析线程持续解码、闪光灯常亮）
-    LaunchedEffect(cameraOn) {
-        if (!cameraOn) {
-            // 等收起动画播完再拆相机：立即 unbind 会把预览瞬间打黑，视觉上跳帧
-            delay(340)
-            cameraProvider?.unbindAll()
-            camera = null
-            torchOn = false
         }
     }
 
@@ -223,29 +226,95 @@ fun ScanView(
         }
     }
 
-    fun decodeBitmapPixels(uri: Uri) {
-        val bmp = Exporter.decodeImageUri(context, uri) ?: run {
-            Exporter.toast(context, context.getString(R.string.toast_image_fail))
-            return
+    // 图片识别解码（采样解码 + getPixels + ZXing TRY_HARDER/反色重试）整段放后台线程：
+    // 低端机主线程跑可达数百 ms 至秒级，会掉帧甚至 ANR；结果/toast 回主线程再执行。
+    // 挂起函数，调用方在协程里跑（picker 走 scope，分享走 LaunchedEffect）
+    suspend fun decodeBitmapPixels(uri: Uri) {
+        val res = withContext(Dispatchers.Default) {
+            val bmp = Exporter.decodeImageUri(context, uri) ?: return@withContext null
+            try {
+                val w = bmp.width
+                val h = bmp.height
+                val pixels = IntArray(w * h)
+                bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                BarcodeCodec.decodePixels(pixels, w, h)
+            } finally {
+                bmp.recycle() // 用后即还：像素已拷入 IntArray，Bitmap 不再需要
+            }
         }
-        val w = bmp.width
-        val h = bmp.height
-        val pixels = IntArray(w * h)
-        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-        BarcodeCodec.decodePixels(pixels, w, h)?.let { handleScan(it) }
-            ?: Exporter.toast(context, context.getString(R.string.toast_image_fail))
+        if (res != null) handleScan(res) // handleScan 写 Compose 状态，必须主线程
+        else Exporter.toast(context, context.getString(R.string.toast_image_fail))
     }
 
     // 图片识别
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) decodeBitmapPixels(uri) }
+    ) { uri -> if (uri != null) scope.launch { decodeBitmapPixels(uri) } }
 
-    // 分享入口传入的图片（ACTION_SEND image/*）——只消费一次
+    // 分享入口传入的图片（ACTION_SEND image/*）——只消费一次。
+    // 先同步记消费哨兵（MainActivity 侧 rememberSaveable 的 URI 字符串哨兵）再异步解码：
+    // 解码协程即使被取消（如 Activity 重建），同一 URI 也不会二次解码，与旧同步版语义一致
     LaunchedEffect(sharedImageUri) {
-        if (sharedImageUri != null) {
-            decodeBitmapPixels(sharedImageUri)
+        val uri = sharedImageUri
+        if (uri != null) {
             onSharedImageConsumed()
+            scope.launch { decodeBitmapPixels(uri) }
+        }
+    }
+
+    // 相机绑定/拆绑统一收敛到本 effect（key=cameraOn，单实例互斥，绑定/停止不会交错）。
+    // 旧写法在 providerFuture.addListener 回调里无条件 bindToLifecycle，两类竞态：
+    // ① 快速「开始→停止」时停止分支 340ms 的 unbindAll 先于回调执行 → 拆绑后又被绑回，
+    //   UI 显示空闲但相机硬件常开；② 回调晚于 ScanView dispose / Activity DESTROYED 到达
+    //   → 绑定直接崩。现在绑定在协程挂起点等 providerFuture：cameraOn 一翻转、页面一销毁
+    //   effect 即取消，等不到回调就不会补绑；真绑前再校验状态兜底（同旧 listener 该有的判空）
+    LaunchedEffect(cameraOn) {
+        if (!cameraOn) {
+            // 停止相机 = 真正解绑（bindToLifecycle 绑定的是 Activity 生命周期，
+            // 仅靠 cameraOn=false 隐藏预览时相机仍在跑：分析线程持续解码、闪光灯常亮）。
+            // 等收起动画播完再拆相机：立即 unbind 会把预览瞬间打黑，视觉上跳帧
+            delay(340)
+            cameraProvider?.unbindAll()
+            camera = null
+            torchOn = false
+        } else {
+            // 绑定要等 AndroidView factory 建好 PreviewView（factory 在组合期先于 effect 执行）
+            val pv = previewView ?: return@LaunchedEffect
+            val provider = awaitCameraProvider(context)
+            if (!cameraOn ||
+                !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
+                // 等 provider 期间被停止/页面销毁：不绑定，直接拆干净
+                provider.unbindAll()
+                return@LaunchedEffect
+            }
+            val preview = scanPreview(pv)
+            val analysis = scanAnalysis()
+            analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                try {
+                    // 相机关闭期间直接丢帧，避免动画期解码抢 CPU 造成掉帧
+                    if (!cameraOn) return@setAnalyzer
+                    val now = System.currentTimeMillis()
+                    if (now - lastFrameTime >= 120) { // 节流
+                        lastFrameTime = now
+                        decodeFrame(imageProxy)?.let { res ->
+                            pv.post { handleScan(res) }
+                        }
+                    }
+                } finally {
+                    // 无论解码成败/异常都必须 close：否则 ImageAnalysis 停止供帧，
+                    // 异常还会打死单线程 executor（stride/布局错配的 BufferUnderflowException 等）
+                    imageProxy.close()
+                }
+            }
+            provider.unbindAll()
+            cameraProvider = provider
+            camera = provider.bindToLifecycle(
+                lifecycleOwner,
+                CameraSelector.DEFAULT_BACK_CAMERA,
+                preview,
+                analysis
+            )
         }
     }
 
@@ -322,12 +391,8 @@ fun ScanView(
                                                 providerFuture.addListener({
                                                     val provider = providerFuture.get()
                                                     cameraProvider = provider
-                                                    val preview = Preview.Builder().build().also {
-                                                        it.setSurfaceProvider(pv.surfaceProvider)
-                                                    }
-                                                    val analysis = ImageAnalysis.Builder()
-                                                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                                        .build()
+                                                    val preview = scanPreview(pv)
+                                                    val analysis = scanAnalysis()
                                                     analysis.setAnalyzer(cameraExecutor) { imageProxy ->
                                                         // 相机关闭期间直接丢帧，避免动画期解码抢 CPU 造成掉帧
                                                         if (!cameraOn) {
@@ -593,6 +658,52 @@ fun ScanView(
         Spacer(Modifier.height(16.dp))
     }
 }
+
+/**
+ * 16:9 流选择：CameraX 默认按 4:3 选流，20:9 屏上 FILL_CENTER 把 4:3 中心裁切放大 → 预览发糊。
+ * 显式 16:9（对齐 H5 getUserMedia width:ideal1280 的宽高比）后整幅画面贴合屏幕。
+ * 目标尺寸不可用时先取更小再取更大，避免流协商落到 4K 拉高功耗、拖低帧率。
+ */
+private fun scanResolutionSelector(target: Size): ResolutionSelector =
+    ResolutionSelector.Builder()
+        .setAspectRatioStrategy(
+            AspectRatioStrategy(AspectRatio.RATIO_16_9, AspectRatioStrategy.FALLBACK_RULE_AUTO)
+        )
+        .setResolutionStrategy(
+            ResolutionStrategy(target, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+        )
+        .build()
+
+/**
+ * 预览用例：16:9 1080p + AE 帧率区间 30..60fps。
+ * 暗光下 AE 默认降帧到 15fps 拉长曝光 → 预览观感「掉帧」；30..60 让亮处可跑 60fps、
+ * 暗处保底 30fps（曝光不足换流畅，扫码场景值得）。HAL 不支持时收敛到最近区间。
+ */
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+private fun scanPreview(pv: PreviewView): Preview {
+    val builder = Preview.Builder()
+        .setResolutionSelector(scanResolutionSelector(Size(1920, 1080)))
+    Camera2Interop.Extender(builder)
+        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(30, 60))
+    return builder.build().also { it.setSurfaceProvider(pv.surfaceProvider) }
+}
+
+/**
+ * 分析用例：16:9 720p（与预览同流型，PRIV 1080p + YUV 720p 是全档位安全双流组合）。
+ * 解码输入从默认 640×480 提到 720p（+2.9× 像素），小码/远码识别更强；
+ * 解码慢只压扫描节奏（120ms 节流 + KEEP_ONLY_LATEST 丢帧），预览帧率不受影响。
+ */
+private fun scanAnalysis(): ImageAnalysis = ImageAnalysis.Builder()
+    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+    .setResolutionSelector(scanResolutionSelector(Size(1280, 720)))
+    .build()
+
+/** 挂起点等 ProcessCameraProvider：绑定 effect 一取消就停止等待，不会在拆绑后补绑（见绑定 effect 注释） */
+private suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider =
+    suspendCancellableCoroutine { cont ->
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({ cont.resume(future.get()) }, ContextCompat.getMainExecutor(context))
+    }
 
 /** YUV_420_888 → 按 rotationDegrees 转正 → 亮度 IntArray（ARGB 灰度）→ ZXing */
 private fun decodeFrame(imageProxy: ImageProxy): ScanResult? {

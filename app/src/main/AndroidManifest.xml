@@ -10,9 +10,12 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- P1-9：产品承诺「全部数据留在本机」，禁止 Auto Backup/设备迁移上云 -->
     <application
         android:name=".QrHelperApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_title"
         android:supportsRtl="true"
