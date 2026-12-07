@@ -2,6 +2,8 @@ package io.github.ycyx1994.qrhelper.domain
 
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
  * 历史核心逻辑（纯 JVM）：语义对齐 Web 版 src/lib/history.ts
@@ -19,12 +21,16 @@ object HistoryCore {
     }
     private val listSerializer = ListSerializer(HistoryItem.serializer())
 
+    /**
+     * 逐条容错解码：单条损坏只丢该条，其余保留。避免一条坏记录触发整表解析失败
+     * 回退为空、下次写回把用户全部历史静默清空。整体非法 JSON 仍重置为空。
+     */
     fun decode(raw: String): List<HistoryItem> {
         if (raw.isBlank()) return emptyList()
-        return try {
-            json.decodeFromString(listSerializer, raw)
-        } catch (e: Exception) {
-            emptyList() // 损坏数据容错：重置为空
+        val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull()
+            ?: return emptyList() // 整体不是合法 JSON 数组：重置为空
+        return arr.mapNotNull { el ->
+            runCatching { json.decodeFromJsonElement(HistoryItem.serializer(), el) }.getOrNull()
         }
     }
 

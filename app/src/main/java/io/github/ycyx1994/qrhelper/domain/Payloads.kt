@@ -128,7 +128,26 @@ object Payloads {
     fun autoCheckDigit(bcid: Symbology, text: String): String {
         val len = checkDigitLen[bcid] ?: return text
         val digits = text.filter { it.isDigit() }
-        return if (digits.length == len - 1) digits + checkDigit(digits) else digits
+        if (digits.length == len - 1) {
+            // UPC-E 校验位须按展开后的 11 位 UPC-A 计算，直接对 7 位加权会算错（对齐 Web payloads.ts）
+            val data = if (bcid == Symbology.upce) upceToUpca11(digits) else digits
+            return digits + checkDigit(data)
+        }
+        return digits
+    }
+
+    /**
+     * UPC-E（NS + 6 位 abcdef）展开为 11 位 UPC-A 数据位（不含校验位），
+     * GS1 零压缩逆规则（与 BWIPP upce 一致）：按尾位 f 分四段
+     */
+    private fun upceToUpca11(d: String): String {
+        val f = d[6] - '0'
+        return when {
+            f <= 2 -> d.slice(0..2) + d[6] + "0000" + d.slice(3..5)
+            f == 3 -> d.slice(0..3) + "00000" + d.slice(4..5)
+            f == 4 -> d.slice(0..4) + "00000" + d.slice(5..5)
+            else -> d.slice(0..5) + "0000" + d[6]
+        }
     }
 
     /** 从右向左，第一位权重 3 */

@@ -7,15 +7,18 @@ import java.time.format.DateTimeFormatter
 /**
  * CSV 导出：逐字节对齐 Web 版 src/lib/history.ts buildCsv
  * \uFEFF BOM + time,type,format,source,content + ISO 时间 + \r\n +
- * =+- 开头加 \t 前缀（防公式注入）+ 双引号包裹并转义。
+ * =+-@ 与空白字符（空格/\t/\r/\n）开头加 ' 前缀（防公式注入，对齐 Web csvEsc）+ 双引号包裹并转义。
  */
 object CsvExporter {
 
     private val isoFmt: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
 
+    /** 危险起始字符：表格软件会把以这些开头的单元格当公式执行 */
+    private val FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@', '\t', '\r', '\n', ' ')
+
     private fun esc(v: String): String {
-        val s = if (v.startsWith("=") || v.startsWith("+") || v.startsWith("-")) "\t$v" else v
+        val s = if (v.isNotEmpty() && v[0] in FORMULA_PREFIXES) "'$v" else v
         return "\"" + s.replace("\"", "\"\"") + "\""
     }
 

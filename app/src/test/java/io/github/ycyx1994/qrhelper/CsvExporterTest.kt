@@ -31,11 +31,13 @@ class CsvExporterTest {
         assertTrue(csv.contains("\"2026-01-01T00:00:00.000Z\""))
     }
 
-    /** =+- 开头加 \t 前缀防公式注入 */
+    /** =+-@ 与空白开头加 ' 前缀防公式注入（对齐 Web csvEsc） */
     @Test
     fun formulaInjectionGuard() {
-        val csv = CsvExporter.buildCsv(listOf(item("=1+1")))
-        assertTrue(csv.contains("\"" + "\t" + "=1+1\""))
+        for (danger in listOf("=1+1", "+1+1", "-1+1", "@SUM(A1)", " =x", "\t=x", "\r=x", "\n=x")) {
+            val csv = CsvExporter.buildCsv(listOf(item(danger)))
+            assertTrue(danger, csv.contains("\"'$danger\""))
+        }
     }
 
     @Test

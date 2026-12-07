@@ -394,35 +394,6 @@ fun ScanView(
                                                 // resize，SurfaceView 逐帧重建 Surface 会卡顿掉帧
                                                 pv.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                                                 previewView = pv
-                                                val providerFuture = ProcessCameraProvider.getInstance(ctx)
-                                                providerFuture.addListener({
-                                                    val provider = providerFuture.get()
-                                                    cameraProvider = provider
-                                                    val preview = scanPreview(pv)
-                                                    val analysis = scanAnalysis()
-                                                    analysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                                                        // 相机关闭期间直接丢帧，避免动画期解码抢 CPU 造成掉帧
-                                                        if (!cameraOn) {
-                                                            imageProxy.close()
-                                                            return@setAnalyzer
-                                                        }
-                                                        val now = System.currentTimeMillis()
-                                                        if (now - lastFrameTime >= 120) { // 节流
-                                                            lastFrameTime = now
-                                                            decodeFrame(imageProxy)?.let { res ->
-                                                                pv.post { handleScan(res) }
-                                                            }
-                                                        }
-                                                        imageProxy.close()
-                                                    }
-                                                    provider.unbindAll()
-                                                    camera = provider.bindToLifecycle(
-                                                        lifecycleOwner,
-                                                        CameraSelector.DEFAULT_BACK_CAMERA,
-                                                        preview,
-                                                        analysis
-                                                    )
-                                                }, ContextCompat.getMainExecutor(ctx))
                                             }
                                         },
                                         modifier = Modifier.fillMaxSize()

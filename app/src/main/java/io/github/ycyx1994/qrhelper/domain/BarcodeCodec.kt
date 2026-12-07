@@ -82,10 +82,12 @@ object BarcodeCodec {
     /** 先常规解码，失败后反色重试（覆盖反色二维码，语义对齐 zxing-cpp tryInvert） */
     fun decodePixels(pixels: IntArray, w: Int, h: Int): ScanResult? {
         val reader = MultiFormatReader()
-        val hints = mapOf<Any, Any>(
+        val hints = mapOf<DecodeHintType, Any>(
             DecodeHintType.TRY_HARDER to true,
             DecodeHintType.CHARACTER_SET to "UTF-8"
         )
+        // 必须真正交给 reader：否则 TRY_HARDER 失效、无 ECI 中文 QR 按默认字符集解码乱码
+        reader.setHints(hints)
         for (invert in listOf(false, true)) {
             val src = RGBLuminanceSource(w, h, pixels)
             val bitmap = BinaryBitmap(HybridBinarizer(if (invert) src.invert() else src))

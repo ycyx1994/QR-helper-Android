@@ -24,6 +24,17 @@ class HistoryCoreTest {
     fun corruptJsonResetsToEmpty() {
         assertTrue(HistoryCore.decode("{not json").isEmpty())
         assertTrue(HistoryCore.decode("").isEmpty())
+        assertTrue(HistoryCore.decode("{}").isEmpty())
+    }
+
+    /** 单条记录损坏只丢该条，其余保留（防止坏记录把全部历史解析为空再被静默写回清空） */
+    @Test
+    fun damagedRecordKeepsOthers() {
+        val raw = """[{"id":"1","ts":1,"format":"QRCode","text":"a","source":"scan"},""" +
+            """{"id":"2","ts":2,"format":"QRCode","source":"scan"},""" +
+            """{"id":"3","ts":3,"format":"QRCode","text":"c","source":"generate"}]"""
+        val decoded = HistoryCore.decode(raw)
+        assertEquals(listOf("a", "c"), decoded.map { it.text })
     }
 
     /** 与最近一条同文同源只刷新 ts 不重复入列 */
