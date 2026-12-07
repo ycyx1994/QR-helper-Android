@@ -36,6 +36,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -126,7 +132,8 @@ fun ScanView(
     historyRepo: HistoryRepository,
     sharedImageUri: Uri?,
     onSharedImageConsumed: () -> Unit = {},
-    onMakeQr: (String) -> Unit
+    onMakeQr: (String) -> Unit,
+    onOpenDetail: (HistoryItem) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -201,6 +208,8 @@ fun ScanView(
 
     // 解码结果 + 同码 2.5s 冷却
     var result by remember { mutableStateOf<ScanResult?>(null) }
+    // 当前结果对应的历史条目（详情页入口；EC 等元数据随条目携带）
+    var resultItem by remember { mutableStateOf<HistoryItem?>(null) }
     var lastText by remember { mutableStateOf("") }
     var lastTime by remember { mutableLongStateOf(0L) }
     // 帧节流时间戳（独立于解码冷却，否则无结果时每帧都解码）
@@ -211,19 +220,17 @@ fun ScanView(
         if (res.text == lastText && now - lastTime < 2500) return // 同码冷却
         lastText = res.text
         lastTime = now
+        val item = HistoryItem(
+            id = HistoryCore.newId(), ts = now,
+            format = res.format, text = res.text, source = HistorySource.scan, ec = res.ec
+        )
+        resultItem = item
         result = res
         cameraOn = false // 成功自动停相机
         everStopped = true
         if (settings?.vibrate != false) Feedback.vibrate(context)
         if (settings?.sound != false) Feedback.beep(context)
-        scope.launch {
-            historyRepo.add(
-                HistoryItem(
-                    id = HistoryCore.newId(), ts = now,
-                    format = res.format, text = res.text, source = HistorySource.scan
-                )
-            )
-        }
+        scope.launch { historyRepo.add(item) }
     }
 
     // 图片识别解码（采样解码 + getPixels + ZXing TRY_HARDER/反色重试）整段放后台线程：
@@ -643,7 +650,7 @@ fun ScanView(
                     }
         }
 
-        // 结果卡片 + 智能动作
+        // 结果卡片 + 紧凑操作（完整智能动作收进详情页）
         result?.let { res ->
             ResultCard(
                 res,
@@ -651,7 +658,8 @@ fun ScanView(
                 onCopy = {
                     clipboard.setText(AnnotatedString(res.text))
                     Exporter.toast(context, context.getString(R.string.toast_copied))
-                }
+                },
+                onDetail = { resultItem?.let(onOpenDetail) }
             )
         }
 
@@ -748,12 +756,17 @@ private fun rotateLuma(src: ByteArray, w: Int, h: Int, rotation: Int): Triple<In
     return Triple(rw, rh, out)
 }
 
+/** 扫码结果卡（紧凑版）：内容摘要 + 一行药丸操作（复制/生成码/打开网址/详情），
+ *  完整智能动作（拨号/邮件/名片/日历…）收进详情页 ResultDetailView */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ResultCard(res: ScanResult, onMakeQr: (String) -> Unit, onCopy: () -> Unit) {
+private fun ResultCard(
+    res: ScanResult,
+    onMakeQr: (String) -> Unit,
+    onCopy: () -> Unit,
+    onDetail: () -> Unit
+) {
     val context = LocalContext.current
-    // API24–28 导出走 SAF 兜底
-    val safVcfSaver = rememberSafSaver("text/vcard")
-    val safIcsSaver = rememberSafSaver("text/calendar")
     val detected = remember(res.text) { Actions.detect(res.text) }
 
     Card(
@@ -762,173 +775,45 @@ private fun ResultCard(res: ScanResult, onMakeQr: (String) -> Unit, onCopy: () -
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
-            Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 stringResource(R.string.scan_result),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
-            Text(res.text, style = MaterialTheme.typography.bodyMedium)
             Text(
-                stringResource(R.string.scan_type) + ": " + res.format.name,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                res.text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
             )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onCopy,
-                    shape = RoundedCornerShape(50)
-                ) { Text(stringResource(R.string.act_copy)) }
-                OutlinedButton(
-                    onClick = { onMakeQr(res.text) },
-                    shape = RoundedCornerShape(50)
-                ) { Text(stringResource(R.string.act_make_qr)) }
-            }
-
-            when (detected.category) {
-                Actions.Category.url -> {
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(detected.url)))
-                            }
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_open)) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DetailPill(
+                    stringResource(R.string.act_copy),
+                    Icons.Outlined.ContentCopy,
+                    filled = true,
+                    onClick = onCopy
+                )
+                DetailPill(stringResource(R.string.act_make_qr), Icons.Outlined.QrCode) {
+                    onMakeQr(res.text)
                 }
-                Actions.Category.wifi -> {
-                    val f = detected.fields
-                    Text(
-                        (f["ssid"] ?: "") + " · " + (f["enc"] ?: ""),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Text(
-                        stringResource(R.string.act_wifi_hint),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    OutlinedButton(
-                        onClick = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_wifi_settings)) }
-                }
-                Actions.Category.vcard -> {
-                    val f = detected.fields
-                    Text(
-                        (f["name"] ?: "") + " · " + (f["tel"] ?: ""),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            val vcf = Payloads.buildPayload(
-                                io.github.ycyx1994.qrhelper.domain.PayloadType.vcard,
-                                Payloads.PayloadFields(
-                                    name = f["name"] ?: "", org = f["org"] ?: "",
-                                    tel = f["tel"] ?: "", email = f["email"] ?: "",
-                                    vcardUrl = f["url"] ?: ""
-                                )
+                if (detected.category == Actions.Category.url ||
+                    detected.category == Actions.Category.geo
+                ) {
+                    DetailPill(stringResource(R.string.act_open), Icons.Outlined.Language) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(detected.url ?: res.text))
                             )
-                            val ok = Exporter.saveTextDownloads(context, vcf, "contact.vcf", "text/vcard")
-                            if (ok) {
-                                Exporter.toast(context, context.getString(R.string.toast_saved))
-                            } else {
-                                safVcfSaver("contact.vcf", vcf.toByteArray(Charsets.UTF_8))
-                            }
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_download_vcf)) }
+                        }
+                    }
                 }
-                Actions.Category.event -> {
-                    val f = detected.fields
-                    Text(
-                        (f["summary"] ?: "") + " · " + (f["start"] ?: ""),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            val ics = Payloads.wrapIcs(
-                                Payloads.buildPayload(
-                                    io.github.ycyx1994.qrhelper.domain.PayloadType.event,
-                                    Payloads.PayloadFields(
-                                        summary = f["summary"] ?: "", start = f["start"] ?: "",
-                                        end = f["end"] ?: "", location = f["location"] ?: "",
-                                        desc = f["desc"] ?: ""
-                                    )
-                                )
-                            )
-                            val ok = Exporter.saveTextDownloads(context, ics, "event.ics", "text/calendar")
-                            if (ok) {
-                                Exporter.toast(context, context.getString(R.string.toast_saved))
-                            } else {
-                                safIcsSaver("event.ics", ics.toByteArray(Charsets.UTF_8))
-                            }
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_download_ics)) }
-                }
-                Actions.Category.tel -> {
-                    val f = detected.fields
-                    Text(f["number"] ?: "", style = MaterialTheme.typography.labelMedium)
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + (f["number"] ?: "")))
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_call)) }
-                }
-                Actions.Category.email -> {
-                    val f = detected.fields
-                    Text(f["to"] ?: "", style = MaterialTheme.typography.labelMedium)
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + (f["to"] ?: ""))).apply {
-                                        putExtra(Intent.EXTRA_SUBJECT, f["subject"] ?: "")
-                                        putExtra(Intent.EXTRA_TEXT, f["body"] ?: "")
-                                    }
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_mail)) }
-                }
-                Actions.Category.sms -> {
-                    val f = detected.fields
-                    Text(f["number"] ?: "", style = MaterialTheme.typography.labelMedium)
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + (f["number"] ?: ""))).apply {
-                                        putExtra("sms_body", f["msg"] ?: "")
-                                    }
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_sms)) }
-                }
-                Actions.Category.geo -> {
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.text)))
-                            }
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) { Text(stringResource(R.string.act_open)) }
-                }
-                Actions.Category.otpauth -> {
-                    Text(stringResource(R.string.act_otp_hint), style = MaterialTheme.typography.labelSmall)
-                }
-                Actions.Category.text -> {}
+                DetailPill(stringResource(R.string.act_detail), Icons.Outlined.Info, onClick = onDetail)
             }
         }
     }

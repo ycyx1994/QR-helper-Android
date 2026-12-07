@@ -96,6 +96,11 @@
     <string name="hist_confirm_clear">Clear all %1$d records? This cannot be undone.</string>
     <string name="hist_cancel">Cancel</string>
     <string name="hist_confirm">Clear</string>
+    <string name="hist_delete_title">Delete entry?</string>
+    <string name="hist_confirm_delete_one">This cannot be undone. Delete this entry?</string>
+    <string name="hist_delete_selected_title">Delete selected entries?</string>
+    <string name="hist_confirm_delete_selected">This cannot be undone. Delete the %1$d selected entries?</string>
+    <string name="hist_confirm_delete">Delete</string>
     <string name="hist_select_mode">Select</string>
     <string name="hist_done">Done</string>
     <string name="hist_delete_selected">Delete selected</string>
@@ -140,4 +145,34 @@
     <string name="toast_exported">CSV exported</string>
     <string name="toast_image_fail">No code found in the image</string>
     <string name="toast_saved">Saved</string>
+
+    <!-- Result detail -->
+    <string name="act_detail">Details</string>
+    <string name="act_share">Share text</string>
+    <string name="act_delete_hist">Delete from history</string>
+    <string name="det_analyze">Barcode analysis</string>
+    <string name="det_info">Barcode information</string>
+    <string name="det_actions">Actions</string>
+    <string name="det_content">Content</string>
+    <string name="det_format">Format</string>
+    <string name="det_ec">Error correction</string>
+    <string name="det_source">Source</string>
+    <string name="det_time">Time</string>
+    <string name="det_chars">Characters</string>
+    <string name="det_back">Back</string>
+    <string name="cat_url">Website</string>
+    <string name="cat_text">Text</string>
+    <string name="cat_wifi">WiFi</string>
+    <string name="cat_vcard">Contact</string>
+    <string name="cat_event">Event</string>
+    <string name="cat_tel">Phone</string>
+    <string name="cat_email">Email</string>
+    <string name="cat_sms">SMS</string>
+    <string name="cat_geo">Location</string>
+    <string name="cat_otpauth">OTP</string>
+    <string name="cat_unknown">Barcode</string>
+    <string name="ec_l">Low (~7%)</string>
+    <string name="ec_m">Medium (~15%)</string>
+    <string name="ec_q">Quartile (~25%)</string>
+    <string name="ec_h">High (~30%)</string>
 </resources>

@@ -382,7 +382,8 @@ fun GenerateView(
                         historyRepo.add(
                             HistoryItem(
                                 id = HistoryCore.newId(), ts = System.currentTimeMillis(),
-                                format = symbology.scanFormat(), text = finalText,
+                                format = symbology.scanFormat(),
+                                ec = if (symbology == Symbology.qrcode) ec.name else null, text = finalText,
                                 source = HistorySource.generate
                             )
                         )
@@ -412,7 +413,8 @@ fun GenerateView(
                         historyRepo.add(
                             HistoryItem(
                                 id = HistoryCore.newId(), ts = System.currentTimeMillis(),
-                                format = symbology.scanFormat(), text = finalText,
+                                format = symbology.scanFormat(),
+                                ec = if (symbology == Symbology.qrcode) ec.name else null, text = finalText,
                                 source = HistorySource.generate
                             )
                         )

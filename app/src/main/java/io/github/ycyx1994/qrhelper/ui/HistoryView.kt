@@ -73,7 +73,8 @@ import java.util.Locale
 @Composable
 fun HistoryView(
     historyRepo: HistoryRepository,
-    onMakeQr: (String) -> Unit
+    onMakeQr: (String) -> Unit,
+    onOpenDetail: (HistoryItem) -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -86,6 +87,8 @@ fun HistoryView(
     var selectMode by remember { mutableStateOf(false) }
     val selected = remember { mutableStateOf(setOf<String>()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
+    var confirmBulkDelete by remember { mutableStateOf(false) }
 
     val filtered = items.filter {
         query.isBlank() || it.text.contains(query, ignoreCase = true) ||
@@ -183,14 +186,7 @@ fun HistoryView(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(onClick = {
-                    scope.launch {
-                        historyRepo.removeAll(selected.value)
-                        selected.value = emptySet()
-                        selectMode = false
-                        Exporter.toast(context, context.getString(R.string.toast_deleted))
-                    }
-                }, enabled = selected.value.isNotEmpty()) {
+                TextButton(onClick = { confirmBulkDelete = true }, enabled = selected.value.isNotEmpty()) {
                     Text(stringResource(R.string.hist_delete_selected), color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -242,6 +238,15 @@ fun HistoryView(
                         onCheckedChange = { c ->
                             selected.value = if (c) selected.value + item.id else selected.value - item.id
                         },
+                        onClick = {
+                            if (selectMode) {
+                                selected.value =
+                                    if (item.id in selected.value) selected.value - item.id
+                                    else selected.value + item.id
+                            } else {
+                                onOpenDetail(item)
+                            }
+                        },
                         onLongClick = {
                             selectMode = true
                             selected.value = selected.value + item.id
@@ -251,12 +256,7 @@ fun HistoryView(
                             Exporter.toast(context, context.getString(R.string.toast_copied))
                         },
                         onMakeQr = { onMakeQr(item.text) },
-                        onDelete = {
-                            scope.launch {
-                                historyRepo.remove(item.id)
-                                Exporter.toast(context, context.getString(R.string.toast_deleted))
-                            }
-                        }
+                        onDelete = { confirmDeleteId = item.id }
                     )
                 }
             }
@@ -284,6 +284,52 @@ fun HistoryView(
             }
         )
     }
+
+    confirmDeleteId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteId = null },
+            title = { Text(stringResource(R.string.hist_delete_title)) },
+            text = { Text(stringResource(R.string.hist_confirm_delete_one)) },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch {
+                        historyRepo.remove(id)
+                        confirmDeleteId = null
+                        Exporter.toast(context, context.getString(R.string.toast_deleted))
+                    }
+                }) { Text(stringResource(R.string.hist_confirm_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteId = null }) {
+                    Text(stringResource(R.string.hist_cancel))
+                }
+            }
+        )
+    }
+
+    if (confirmBulkDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmBulkDelete = false },
+            title = { Text(stringResource(R.string.hist_delete_selected_title)) },
+            text = { Text(stringResource(R.string.hist_confirm_delete_selected, selected.value.size)) },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch {
+                        historyRepo.removeAll(selected.value)
+                        selected.value = emptySet()
+                        selectMode = false
+                        confirmBulkDelete = false
+                        Exporter.toast(context, context.getString(R.string.toast_deleted))
+                    }
+                }) { Text(stringResource(R.string.hist_confirm_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBulkDelete = false }) {
+                    Text(stringResource(R.string.hist_cancel))
+                }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -293,6 +339,7 @@ private fun HistoryRow(
     selectMode: Boolean,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
     onLongClick: () -> Unit,
     onCopy: () -> Unit,
     onMakeQr: () -> Unit,
@@ -301,7 +348,9 @@ private fun HistoryRow(
     Card(
         Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = {}, onLongClick = onLongClick),
+            // 先裁圆角再挂点击：水波纹/按压跟随 24dp 圆角（修直角 hover）
+            .clip(RoundedCornerShape(24.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {

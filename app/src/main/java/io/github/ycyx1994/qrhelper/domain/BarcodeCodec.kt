@@ -107,7 +107,12 @@ object BarcodeCodec {
                     BarcodeFormat.ITF -> ScanFormat.ITF
                     else -> ScanFormat.Unknown
                 }
-                return ScanResult(r.text, f)
+                return ScanResult(
+                    r.text, f,
+                    // QR 解码器把纠错级别放 Result 元数据（QRCodeReader 填充）；无则 null
+                    ec = r.resultMetadata?.get(com.google.zxing.ResultMetadataType.ERROR_CORRECTION_LEVEL)
+                        ?.toString()
+                )
             } catch (e: NotFoundException) {
                 // 下一策略
             } finally {

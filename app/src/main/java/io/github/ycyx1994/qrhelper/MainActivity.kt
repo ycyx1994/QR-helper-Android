@@ -3,6 +3,7 @@ package io.github.ycyx1994.qrhelper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -59,6 +60,9 @@ import io.github.ycyx1994.qrhelper.data.HistoryRepository
 import io.github.ycyx1994.qrhelper.data.LangPref
 import io.github.ycyx1994.qrhelper.data.SettingsRepository
 import io.github.ycyx1994.qrhelper.data.ThemePref
+import io.github.ycyx1994.qrhelper.domain.HistoryItem
+import io.github.ycyx1994.qrhelper.ui.ResultDetailView
+import kotlinx.serialization.json.Json
 import io.github.ycyx1994.qrhelper.ui.GenerateView
 import io.github.ycyx1994.qrhelper.ui.HistoryView
 import io.github.ycyx1994.qrhelper.ui.QrHelperTheme
@@ -166,7 +170,16 @@ private fun AppShell(
     // 用 URI 字符串而不是布尔：主题切换重建 Activity 后同一 URI 不会重复解码，
     // 而 onNewIntent 带来的新图片（不同 URI）不受旧消费标志影响
     var consumedUriStr by rememberSaveable { mutableStateOf("") }
+    // 结果详情页（首页/历史点入）：HistoryItem 经 JSON 进 rememberSaveable（data class 不能直接保存）
+    var detailJson by rememberSaveable { mutableStateOf("") }
+    val detailItem = remember(detailJson) {
+        if (detailJson.isEmpty()) null
+        else runCatching { Json.decodeFromString(HistoryItem.serializer(), detailJson) }.getOrNull()
+    }
+    // 详情页打开时系统返回只关详情层，不退到桌面
+    BackHandler(enabled = detailItem != null) { detailJson = "" }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             // 品牌头：logo + 标题 + 主题切换圆钮（消费状态栏 insets，避免被状态栏遮挡）
@@ -254,7 +267,8 @@ private fun AppShell(
                     onMakeQr = { text ->
                         prefill = text
                         tab = Tab.generate
-                    }
+                    },
+                    onOpenDetail = { item -> detailJson = Json.encodeToString(HistoryItem.serializer(), item) }
                 )
                 Tab.generate -> GenerateView(
                     historyRepo = activity.historyRepo,
@@ -266,7 +280,8 @@ private fun AppShell(
                     onMakeQr = { text ->
                         prefill = text
                         tab = Tab.generate
-                    }
+                    },
+                    onOpenDetail = { item -> detailJson = Json.encodeToString(HistoryItem.serializer(), item) }
                 )
                 Tab.settings -> SettingsView(
                     settingsRepo = activity.settingsRepo,
@@ -276,6 +291,26 @@ private fun AppShell(
                     onLangChange = onLangChange
                 )
             }
+        }
+    }
+
+        // 结果详情覆盖层（盖住整个 Scaffold 含底栏；返回即关）
+        detailItem?.let { item ->
+            ResultDetailView(
+                item = item,
+                onBack = { detailJson = "" },
+                onMakeQr = { text ->
+                    detailJson = ""
+                    prefill = text
+                    tab = Tab.generate
+                },
+                onDelete = {
+                    scope.launch {
+                        activity.historyRepo.remove(item.id)
+                        detailJson = ""
+                    }
+                }
+            )
         }
     }
 }

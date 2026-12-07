@@ -6,10 +6,29 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class ScanFormat {
     QRCode, DataMatrix, PDF417, Aztec, EAN13, EAN8, UPCA, UPCE,
-    Code128, Code39, Code93, Codabar, ITF, Unknown
+    Code128, Code39, Code93, Codabar, ITF, Unknown;
+
+    /** 码制展示名（行业标准写法，语言中立；详情页共用） */
+    val label: String
+        get() = when (this) {
+            QRCode -> "QR Code"
+            DataMatrix -> "Data Matrix"
+            PDF417 -> "PDF417"
+            Aztec -> "Aztec"
+            EAN13 -> "EAN-13"
+            EAN8 -> "EAN-8"
+            UPCA -> "UPC-A"
+            UPCE -> "UPC-E"
+            Code128 -> "Code 128"
+            Code39 -> "Code 39"
+            Code93 -> "Code 93"
+            Codabar -> "Codabar"
+            ITF -> "ITF"
+            Unknown -> "—"
+        }
 }
 
-data class ScanResult(val text: String, val format: ScanFormat)
+data class ScanResult(val text: String, val format: ScanFormat, val ec: String? = null)
 
 @Serializable
 enum class HistorySource { scan, generate }
@@ -21,7 +40,9 @@ data class HistoryItem(
     val ts: Long,
     val format: ScanFormat,
     val text: String,
-    val source: HistorySource
+    val source: HistorySource,
+    /** QR 纠错级别（L/M/Q/H）：解码/生成时已知则记录；旧数据缺字段 → null（详情页不显示该行） */
+    val ec: String? = null
 )
 
 enum class PayloadType { text, url, wifi, vcard, event, tel, email, sms }
