@@ -48,10 +48,72 @@ object Payloads {
         return sb.toString()
     }
 
-    /** "2026-01-01T09:00" → "20260101T090000" */
+    /**
+     * vCard 3.0 / ICS 文本属性值转义（RFC 6350 §3.4、RFC 5545 §3.3.11）：
+     * `\` `;` `,` 与换行必须转义，否则字段值里的分隔符会被当成属性分隔、
+     * 换行会截断行并注入任意 vCard/ICS 属性（结构注入）。`:` 在值内无需转义。
+     */
+    fun textEscape(v: String): String {
+        val sb = StringBuilder(v.length)
+        for (c in v.replace("\r\n", "\n").replace('\r', '\n')) {
+            when (c) {
+                '\\' -> sb.append("\\\\")
+                ';' -> sb.append("\\;")
+                ',' -> sb.append("\\,")
+                '\n' -> sb.append("\\n")
+                else -> sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
+    /** textEscape 的逆操作：解析 vCard/VEVENT 值时还原 \; \, \\ \n（\N 同 \n） */
+    fun textUnescape(v: String): String {
+        val sb = StringBuilder(v.length)
+        var i = 0
+        while (i < v.length) {
+            val c = v[i]
+            if (c == '\\' && i + 1 < v.length) {
+                when (val n = v[i + 1]) {
+                    'n', 'N' -> sb.append('\n')
+                    'r', 'R' -> { /* 裸 CR 不成行，丢弃 */ }
+                    else -> sb.append(n)
+                }
+                i += 2
+            } else {
+                sb.append(c)
+                i++
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 日期/时间 → ICS 值：
+     * `"2026-01-01T09:00"` → `"20260101T090000"`（浮动本地时间，15 位）
+     * `"2026-01-01"` → `"20260101"`（纯日期 8 位，由 [dtProp] 加 `VALUE=DATE`）
+     * 不能对纯日期无条件 padEnd——`20260101` 补零会得到无 `T` 的畸形 15 位串。
+     */
     fun dtLocal(v: String): String {
-        val s = v.replace("-", "").replace(":", "")
-        return s.padEnd(15, '0')
+        val s = normEventTime(v).replace("-", "").replace(":", "")
+        return if (s.contains('T')) s.padEnd(15, '0') else s.take(8)
+    }
+
+    /** 入口归一化：宽容手输——`/` 日期分隔、空格/小写 t 分隔日期与时间（对齐 Web payloads.ts） */
+    private fun normEventTime(v: String): String =
+        v.trim().replace('/', '-').replace(' ', 'T').replace('t', 'T')
+
+    /** 事件时间输入校验（GenerateView 报红/门控用）：空值合法（字段可选） */
+    fun isValidEventTime(v: String): Boolean =
+        v.isBlank() || reEventTime.matches(v.trim())
+
+    private val reEventTime = Regex("""^\d{4}[-/]?\d{2}[-/]?\d{2}([ Tt]\d{2}:\d{2}(:\d{2})?)?$""")
+
+    /** `DTSTART:20260101T090000` / `DTSTART;VALUE=DATE:20260101`（RFC 5545 全天事件） */
+    private fun dtProp(name: String, v: String): String {
+        val value = dtLocal(v)
+        // 判归一化后的 value 而非原始 v：空格分隔输入此前会打 VALUE=DATE 却给 15 位值
+        return if (value.contains('T')) "$name:$value" else "$name;VALUE=DATE:$value"
     }
 
     private fun present(v: String?): String? = if (v.isNullOrEmpty()) null else v
@@ -87,22 +149,22 @@ object Payloads {
 
     private fun buildVcard(f: PayloadFields): String {
         val lines = mutableListOf("BEGIN:VCARD", "VERSION:3.0")
-        present(f.name)?.let { lines.add("FN:$it") }
-        present(f.org)?.let { lines.add("ORG:$it") }
-        present(f.tel)?.let { lines.add("TEL;TYPE=CELL:$it") }
-        present(f.email)?.let { lines.add("EMAIL:$it") }
-        present(f.vcardUrl)?.let { lines.add("URL:$it") }
+        present(f.name)?.let { lines.add("FN:" + textEscape(it)) }
+        present(f.org)?.let { lines.add("ORG:" + textEscape(it)) }
+        present(f.tel)?.let { lines.add("TEL;TYPE=CELL:" + textEscape(it)) }
+        present(f.email)?.let { lines.add("EMAIL:" + textEscape(it)) }
+        present(f.vcardUrl)?.let { lines.add("URL:" + textEscape(it)) }
         lines.add("END:VCARD")
         return lines.joinToString("\n")
     }
 
     private fun buildVevent(f: PayloadFields): String {
         val lines = mutableListOf("BEGIN:VEVENT")
-        present(f.summary)?.let { lines.add("SUMMARY:$it") }
-        present(f.start)?.let { lines.add("DTSTART:${dtLocal(it)}") }
-        present(f.end)?.let { lines.add("DTEND:${dtLocal(it)}") }
-        present(f.location)?.let { lines.add("LOCATION:$it") }
-        present(f.desc)?.let { lines.add("DESCRIPTION:" + it.replace("\n", "\\n")) }
+        present(f.summary)?.let { lines.add("SUMMARY:" + textEscape(it)) }
+        present(f.start)?.let { lines.add(dtProp("DTSTART", it)) }
+        present(f.end)?.let { lines.add(dtProp("DTEND", it)) }
+        present(f.location)?.let { lines.add("LOCATION:" + textEscape(it)) }
+        present(f.desc)?.let { lines.add("DESCRIPTION:" + textEscape(it)) }
         lines.add("END:VEVENT")
         return lines.joinToString("\n")
     }
@@ -125,15 +187,24 @@ object Payloads {
         Symbology.upce to 8
     )
 
+    /**
+     * 校验位自动补全/归一。**只处理数字内容**（可含空格/连字符/制表符分隔）：
+     * URL、WiFi、名片等非数字 payload 原样返回，不能 filter 出数字——那会把整段
+     * 内容静默改写成纯数字，用户信息直接丢失。数字判定用 ASCII '0'..'9'，
+     * `Char.isDigit()` 会放行 Unicode 数字（'٣' 等），进加权后算出垃圾校验位。
+     */
     fun autoCheckDigit(bcid: Symbology, text: String): String {
         val len = checkDigitLen[bcid] ?: return text
-        val digits = text.filter { it.isDigit() }
-        if (digits.length == len - 1) {
+        val numericOnly = text.all { it in '0'..'9' || it == ' ' || it == '-' || it == '\t' }
+        if (!numericOnly) return text
+        val digits = text.filter { it in '0'..'9' }
+        return if (digits.length == len - 1) {
             // UPC-E 校验位须按展开后的 11 位 UPC-A 计算，直接对 7 位加权会算错（对齐 Web payloads.ts）
             val data = if (bcid == Symbology.upce) upceToUpca11(digits) else digits
-            return digits + checkDigit(data)
+            digits + checkDigit(data)
+        } else {
+            digits
         }
-        return digits
     }
 
     /**

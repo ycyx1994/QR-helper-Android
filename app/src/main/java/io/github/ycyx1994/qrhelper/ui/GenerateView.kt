@@ -185,6 +185,10 @@ fun GenerateView(
         if (payload.isNotEmpty()) Payloads.autoCheckDigit(symbology, payload) else ""
     }
 
+    // 事件时间格式不合法（非空）→ 门控导出/复制，防生成畸形 ICS（字段报红 + 格式提示同步显示）
+    val eventOk = type != PayloadType.event ||
+        (Payloads.isValidEventTime(start) && Payloads.isValidEventTime(end))
+
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var previewError by remember { mutableStateOf(false) }
     LaunchedEffect(finalText, symbology, ec) {
@@ -269,9 +273,16 @@ fun GenerateView(
                         OutlinedField(stringResource(R.string.gen_vcard_url), vcardUrl, { vcardUrl = it })
                     }
                     PayloadType.event -> {
+                        val timeHint = stringResource(R.string.gen_event_time_hint)
                         OutlinedField(stringResource(R.string.gen_event_summary), summary, { summary = it })
-                        OutlinedField(stringResource(R.string.gen_event_start), start, { start = it })
-                        OutlinedField(stringResource(R.string.gen_event_end), end, { end = it })
+                        OutlinedField(
+                            stringResource(R.string.gen_event_start), start, { start = it },
+                            isError = !Payloads.isValidEventTime(start), supportText = timeHint
+                        )
+                        OutlinedField(
+                            stringResource(R.string.gen_event_end), end, { end = it },
+                            isError = !Payloads.isValidEventTime(end), supportText = timeHint
+                        )
                         OutlinedField(stringResource(R.string.gen_event_location), location, { location = it })
                         OutlinedField(stringResource(R.string.gen_event_desc), desc, { desc = it }, singleLine = false)
                     }
@@ -389,7 +400,7 @@ fun GenerateView(
                         )
                     }
                 },
-                enabled = preview != null,
+                enabled = preview != null && eventOk,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
@@ -420,7 +431,7 @@ fun GenerateView(
                         )
                     }
                 },
-                enabled = preview != null,
+                enabled = preview != null && eventOk,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) { Text("SVG") }
@@ -429,7 +440,7 @@ fun GenerateView(
                     .size(52.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(enabled = finalText.isNotBlank()) {
+                    .clickable(enabled = finalText.isNotBlank() && eventOk) {
                         clipboard.setText(AnnotatedString(finalText))
                         Exporter.toast(context, context.getString(R.string.toast_copied))
                     },
@@ -452,13 +463,17 @@ private fun OutlinedField(
     label: String,
     value: String,
     onChange: (String) -> Unit,
-    singleLine: Boolean = true
+    singleLine: Boolean = true,
+    isError: Boolean = false,
+    supportText: String? = null
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = singleLine,
+        isError = isError,
+        supportingText = supportText?.let { { Text(it) } },
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     )

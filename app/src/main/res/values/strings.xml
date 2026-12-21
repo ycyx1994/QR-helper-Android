@@ -69,6 +69,7 @@
     <string name="gen_event_summary">标题</string>
     <string name="gen_event_start">开始时间</string>
     <string name="gen_event_end">结束时间</string>
+    <string name="gen_event_time_hint">格式：2026-01-01（全天）或 2026-01-01 09:00</string>
     <string name="gen_event_location">地点</string>
     <string name="gen_event_desc">描述</string>
     <string name="gen_tel_number">电话号码</string>

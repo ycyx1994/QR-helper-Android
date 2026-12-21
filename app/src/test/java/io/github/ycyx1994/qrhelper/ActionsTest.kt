@@ -84,4 +84,51 @@ class ActionsTest {
         val e = Payloads.buildPayload(PayloadType.event, Payloads.PayloadFields(summary = "会议", start = "2026-01-01T09:00"))
         assertEquals("BEGIN:VEVENT\nSUMMARY:会议\nDTSTART:20260101T090000\nEND:VEVENT", e)
     }
+
+    /**
+     * 「解析 → 重建 vcf」往返：转义值不能在往返里丢失，也不能被重复转义
+     * （详情页下载 vcf 就是这条链路）。含 `;` `,` `\` 换行四种转义字符。
+     */
+    @Test
+    fun vcardEscapedRoundTrip() {
+        val fields = Payloads.PayloadFields(
+            name = "Smith;John", org = "A, Inc\nB", tel = "1,2", email = "a@b.c", vcardUrl = "http://x.com/a;b"
+        )
+        val vcf = Payloads.buildPayload(PayloadType.vcard, fields)
+        val parsed = Actions.parsePropBlock(vcf)
+        assertEquals(fields.name, parsed["name"])
+        assertEquals(fields.org, parsed["org"])
+        assertEquals(fields.tel, parsed["tel"])
+        assertEquals(fields.vcardUrl, parsed["url"])
+        // 重建必须与原文件逐字节一致（不重复转义、不丢转义）
+        assertEquals(vcf, Payloads.buildPayload(PayloadType.vcard, fields.copy(
+            name = parsed["name"], org = parsed["org"], tel = parsed["tel"],
+            email = parsed["email"], vcardUrl = parsed["url"]
+        )))
+    }
+
+    /** VEVENT 往返：\n 注入串在解析侧还原成真实换行，重建再转义回原样 */
+    @Test
+    fun veventEscapedRoundTrip() {
+        val fields = Payloads.PayloadFields(
+            summary = "x\nDESCRIPTION:injected", location = "R;1", desc = "a\nb"
+        )
+        val ics = Payloads.buildPayload(PayloadType.event, fields)
+        val parsed = Actions.parsePropBlock(ics)
+        assertEquals(fields.summary, parsed["summary"])
+        assertEquals(fields.location, parsed["location"])
+        assertEquals(fields.desc, parsed["desc"])
+    }
+
+    /** RFC 5545 §3.1 / RFC 6350 §3.2 行折叠：CRLF+SP 续行先展开再解析（含折叠切断转义序列） */
+    @Test
+    fun foldedLinesUnfold() {
+        val vcf = "BEGIN:VCARD\nVERSION:3.0\nFN:Long Na\n me\nORG:A\\,\n  Inc\nEND:VCARD"
+        val parsed = Actions.parsePropBlock(vcf)
+        assertEquals("Long Name", parsed["name"])
+        assertEquals("A, Inc", parsed["org"])
+        // 折叠恰好切在转义序列中间：展开后还原
+        val cut = "BEGIN:VCARD\nFN:x\\\n ;y\nEND:VCARD"
+        assertEquals("x;y", Actions.parsePropBlock(cut)["name"])
+    }
 }

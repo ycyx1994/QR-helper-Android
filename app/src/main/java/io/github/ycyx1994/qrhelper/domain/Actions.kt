@@ -89,14 +89,22 @@ object Actions {
         return out
     }
 
-    /** vCard/VEVENT 属性块 → { name, org, tel, email, url, start, end, location, desc } */
+    /**
+     * vCard/VEVENT 属性块 → { name, org, tel, email, url, start, end, location, desc }。
+     * 文本属性值按 RFC 6350/5545 反转义（[Payloads.textUnescape]）：否则「解析→重建 vcf/ics」
+     * 往返时 `\;` 会被当字面量再转义一次，变成 `\\\;`。
+     */
     fun parsePropBlock(text: String): Map<String, String> {
         val out = mutableMapOf<String, String>()
-        for (line in text.split(Regex("\\r?\\n"))) {
+        // RFC 5545 §3.1 / RFC 6350 §3.2 行折叠还原：CRLF+SP/HTAB 为续行标记，先展开再逐行解析
+        val unfolded = text.replace(Regex("\\r?\\n[ \\t]"), "")
+        for (line in unfolded.split(Regex("\\r?\\n"))) {
             val ci = line.indexOf(':')
             if (ci < 0) continue
             val key = line.substring(0, ci).split(';')[0].uppercase()
-            val value = line.substring(ci + 1).trim()
+            // 机器可读属性（日期时间）不反转义，文本属性按转义规则还原
+            val raw = line.substring(ci + 1).trim()
+            val value = if (key == "DTSTART" || key == "DTEND") raw else Payloads.textUnescape(raw)
             when (key) {
                 "FN" -> out["name"] = value
                 "SUMMARY" -> {
@@ -110,7 +118,7 @@ object Actions {
                 "DTSTART" -> out["start"] = value
                 "DTEND" -> out["end"] = value
                 "LOCATION" -> out["location"] = value
-                "DESCRIPTION" -> out["desc"] = value.replace("\\n", "\n")
+                "DESCRIPTION" -> out["desc"] = value
             }
         }
         return out

@@ -18,6 +18,8 @@ object HistoryCore {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        // 未知枚举名（跨版本/跨端写入的 format）回落到属性默认值，而不是抛异常丢掉整条记录
+        coerceInputValues = true
     }
     private val listSerializer = ListSerializer(HistoryItem.serializer())
 

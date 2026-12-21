@@ -18,15 +18,15 @@
 
 ```bash
 ./gradlew :app:assembleDebug        # 产物：app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:testDebugUnitTest    # 49 项 parity 测试
+./gradlew :app:testDebugUnitTest    # 67 项 parity 测试
 ```
 
 minSdk 24 / targetSdk 35 / Kotlin 2.0.21 / Compose BOM 2024.12.01 / ZXing core 3.5.3 / CameraX 1.4.1 / DataStore 1.1.1。
 
 ## 与 Web 版的对齐点
 
-- 测试 `app/src/test/` 49 项逐条对照 `QR-helper/tools/test-roundtrip.mjs` 的 37 项断言（payload 构建、校验位、13 码制编解码往返、动作识别），外加 HistoryCore/CSV 的 Android 侧测试。
-- WiFi 值转义 `\ ; , : "`、日程时间 `2026-01-01T09:00`→`20260101T090000`、wrapIcs 包 VCALENDAR、CSV `=+-` 开头加 TAB 前缀 —— 与 Web 实现逐字符一致。
+- 测试 `app/src/test/` 67 项逐条对照 `QR-helper/tools/test-roundtrip.mjs` 的 105 项断言（payload 构建、入口归一化、行折叠/反转义、校验位、13 码制编解码往返、动作识别、反序列化校验、CSV 公式注入转义），外加 HistoryCore/CSV 的 Android 侧测试。
+- WiFi 值转义 `\ ; , : "`、vCard/VEVENT 文本属性转义 `\ ; , 换行`（RFC 6350/5545）、日程时间 `2026-01-01T09:00`→`20260101T090000` / 纯日期 `2026-01-01`→`DTSTART;VALUE=DATE:20260101`、wrapIcs 包 VCALENDAR、CSV `=+-` 开头加 TAB 前缀 —— 与 Web 实现逐字符一致。
 - EAN/UPC 码制编码不传 `MARGIN`（zxing 默认静区 ≥9 模块）：Web bwip 的 padding=2 语义是内置静区之外的像素，等价映射见 `domain/BarcodeCodec.kt` 注释。
 - 历史记录 JSON 与 Web `localStorage` 同构，可互导（数据导出/导入语义一致）。
 

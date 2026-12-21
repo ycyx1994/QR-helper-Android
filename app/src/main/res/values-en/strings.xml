@@ -69,6 +69,7 @@
     <string name="gen_event_summary">Title</string>
     <string name="gen_event_start">Start</string>
     <string name="gen_event_end">End</string>
+    <string name="gen_event_time_hint">Format: 2026-01-01 (all-day) or 2026-01-01 09:00</string>
     <string name="gen_event_location">Location</string>
     <string name="gen_event_desc">Description</string>
     <string name="gen_tel_number">Phone number</string>

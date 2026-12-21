@@ -38,9 +38,11 @@ enum class HistorySource { scan, generate }
 data class HistoryItem(
     val id: String,
     val ts: Long,
-    val format: ScanFormat,
+    /** 缺省/未知值 → [ScanFormat.Unknown]（HistoryCore 开 coerceInputValues 兜住跨版本写入的记录） */
+    val format: ScanFormat = ScanFormat.Unknown,
     val text: String,
-    val source: HistorySource,
+    /** 缺省/未知值 → scan（对齐 Web history.ts 的 'scan' 兜底：不让 source 坏值丢整条记录） */
+    val source: HistorySource = HistorySource.scan,
     /** QR 纠错级别（L/M/Q/H）：解码/生成时已知则记录；旧数据缺字段 → null（详情页不显示该行） */
     val ec: String? = null
 )

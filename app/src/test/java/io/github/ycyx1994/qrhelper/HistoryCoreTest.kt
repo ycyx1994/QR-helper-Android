@@ -67,4 +67,28 @@ class HistoryCoreTest {
         assertEquals(2, parts.size)
         assertEquals(6, parts[1].length)
     }
+
+    /**
+     * 未知 format 名回落 Unknown 并保留记录：跨版本/跨端写入的枚举名不认识时
+     * 只能丢格式标签，不能丢整条记录（decode→encode 写回后就永久没了）。
+     */
+    @Test
+    fun unknownFormatKeepsItem() {
+        val raw = """[{"id":"1","ts":1,"format":"NoSuchFormat","text":"a","source":"scan"},""" +
+            """{"id":"2","ts":2,"text":"b","source":"generate"}]"""
+        val decoded = HistoryCore.decode(raw)
+        assertEquals(listOf("a", "b"), decoded.map { it.text })
+        assertEquals(ScanFormat.Unknown, decoded[0].format)
+        assertEquals(ScanFormat.Unknown, decoded[1].format)
+    }
+
+    /** 未知/缺失 source 回落 scan（对齐 Web history.ts 的 'scan' 兜底）：不丢整条记录 */
+    @Test
+    fun unknownSourceKeepsItem() {
+        val decoded = HistoryCore.decode("""[{"id":"1","ts":1,"text":"a","source":"NoSuchSource"}]""")
+        assertEquals(1, decoded.size)
+        assertEquals(HistorySource.scan, decoded[0].source)
+        val missing = HistoryCore.decode("""[{"id":"2","ts":2,"format":"Unknown","text":"b"}]""")
+        assertEquals(HistorySource.scan, missing[0].source)
+    }
 }
